@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <title>walentin</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    :root{
+      --bg: #ffe6e6;
+      --card: #fff5f5;
+      --red: #ff4d4d;
+      --grey: #cccccc;
+    }
+    html,body{height:100%;margin:0;}
+    body{
+      background-color:var(--bg);
+      font-family:Arial, Helvetica, sans-serif;
+      display:flex;
+      justify-content:center;
+      align-items:center;
+      padding:20px;
+    }
+
+    .wrapper{display:flex;flex-direction:column;align-items:center;gap:20px;}
+
+    /* Tenor embed placeholders */
+    .placeholder {
+      width: 600px;
+      max-width:95%;
+      border-radius:12px;
+      overflow:hidden;
+      box-shadow:0 8px 20px rgba(0,0,0,0.12);
+    }
+
+    .card{
+      background-color:var(--card);
+      width:800px;
+      height:500px;
+      border-radius:25px;
+      box-shadow:0 14px 35px rgba(0,0,0,0.16);
+      text-align:center;
+      padding:30px;
+      position:relative;
+      overflow:hidden;
+    }
+
+    h1{
+      color:#cc0000;
+      margin:0;
+      padding-top:6px;
+      font-size:34px;
+      line-height:1.1;
+      user-select:none;
+    }
+
+    /* OBSZAR PRZYCISKÓW */
+    #buttons{
+      position:relative;
+      width:100%;
+      height:320px;
+      margin-top:20px;
+    }
+
+    button{
+      font-size:24px;           /* większy początkowy rozmiar */
+      padding:18px 40px;        /* większe pady */
+      border-radius:14px;
+      border:none;
+      cursor:pointer;
+      transition: transform 180ms ease, opacity 180ms ease;
+      position:absolute;
+      user-select:none;
+      will-change: transform, opacity;
+    }
+
+    #yes{
+      background-color:var(--red);
+      color:white;
+      z-index:10;
+      box-shadow:0 6px 18px rgba(255,77,77,0.25);
+      transform-origin:center center;
+    }
+
+    #no{
+      background-color:var(--grey);
+      color:black;
+      z-index:5;
+      box-shadow:0 6px 16px rgba(0,0,0,0.12);
+      transform-origin:center center;
+      opacity:1;
+    }
+
+    #bottomPlaceholder{ display:none; width:600px; max-width:95%; border-radius:12px; overflow:hidden; box-shadow:0 8px 20px rgba(0,0,0,0.12); }
+
+    @media (max-width:850px){
+      .card{width:95%; height:520px;}
+    }
+  </style>
+  <!-- Tenor embed script (ładuje GIFy z Tenora dla div.tenor-gif-embed) -->
+  <script async src="https://tenor.com/embed.js"></script>
+</head>
+<body>
+  <div class="wrapper">
+    <!-- top Tenor GIF (embed) -->
+    <div class="placeholder">
+      <div class="tenor-gif-embed" data-postid="2759522767647983240" data-share-method="host" data-width="100%"></div>
+    </div>
+
+    <div class="card">
+      <h1>Będziesz moją walentynką? 🧙🧙</h1>
+      <div id="buttons" aria-hidden="false">
+        <button id="yes" onclick="yesClicked()" aria-label="Tak">TAK ❤️❤️❤️</button>
+        <button id="no" aria-label="Nie">nie 💔</button>
+      </div>
+    </div>
+
+    <!-- bottom Tenor GIF (pojawi się po kliknięciu TAK) -->
+    <div id="bottomPlaceholder" class="placeholder">
+      <div class="tenor-gif-embed" data-postid="5041605467437889611" data-share-method="host" data-width="100%"></div>
+    </div>
+  </div>
+
+<script>
+  const noButton = document.getElementById('no');
+  const yesButton = document.getElementById('yes');
+  const buttonsArea = document.getElementById('buttons');
+  const bottomPlaceholder = document.getElementById('bottomPlaceholder');
+
+  // skale i kroki
+  let yesScale = 1;
+  const YES_SCALE_STEP = 0.05;
+  const YES_SCALE_MAX = 2.0;
+
+  let noScale = 1;
+  const NO_SCALE_STEP = 0.22;
+  const NO_SCALE_MIN = 0.55;
+
+  // dystanse reakcji
+  const DEFAULT_REACTION_DISTANCE = 160;
+  const INITIAL_REACTION_DISTANCE = DEFAULT_REACTION_DISTANCE / 2;
+  let reactionDistance = INITIAL_REACTION_DISTANCE;
+  let firstMoveDone = false;
+
+  // ograniczenia ruchu
+  const MIN_MOVE_DISTANCE = 220;        // nowe miejsce musi być >= tej odległości od poprzedniego centrum
+  const MIN_DISTANCE_FROM_CURSOR = 140; // nowe miejsce musi być >= tej od kursora
+  const MAX_PLACEMENT_ATTEMPTS = 200;
+
+  // margines startowy
+  const HORIZONTAL_MARGIN = 80;
+
+  // poprzednia pozycja (centrum) przycisku NIE
+  let prevNoCenter = null;
+
+  // ustaw początkowe, symetryczne pozycje
+  function setInitialButtonPositions(){
+    const areaRect = buttonsArea.getBoundingClientRect();
+    yesButton.style.transform = `scale(${yesScale})`;
+    noButton.style.transform = `scale(${noScale})`;
+
+    const yesRect = yesButton.getBoundingClientRect();
+    const noRect = noButton.getBoundingClientRect();
+
+    const centerY = (areaRect.height - yesRect.height) / 2;
+
+    yesButton.style.left = `${HORIZONTAL_MARGIN}px`;
+    yesButton.style.top = `${centerY}px`;
+
+    const noLeft = Math.max(0, areaRect.width - noRect.width - HORIZONTAL_MARGIN);
+    noButton.style.left = `${noLeft}px`;
+    noButton.style.top = `${(areaRect.height - noRect.height) / 2}px`;
+
+    const noRect2 = noButton.getBoundingClientRect();
+    prevNoCenter = { x: noRect2.left + noRect2.width/2, y: noRect2.top + noRect2.height/2 };
+  }
+
+  // znajduje dobry punkt - zapewnia min odleglosci od TAK, od prev, oraz od kursora (jeśli podano)
+  function findGoodPosition(cursorX=null, cursorY=null){
+    const areaRect = buttonsArea.getBoundingClientRect();
+    const yesRect = yesButton.getBoundingClientRect();
+    const noRect = noButton.getBoundingClientRect();
+
+    const maxX = Math.max(0, areaRect.width - noRect.width);
+    const maxY = Math.max(0, areaRect.height - noRect.height);
+
+    let attempts = 0;
+    while(attempts < MAX_PLACEMENT_ATTEMPTS){
+      const x = Math.random() * maxX;
+      const y = Math.random() * maxY;
+      const noCenterX = areaRect.left + x + noRect.width/2;
+      const noCenterY = areaRect.top + y + noRect.height/2;
+
+      // od TAK
+      const yesCenterX = yesRect.left + yesRect.width/2;
+      const yesCenterY = yesRect.top + yesRect.height/2;
+      const distToYes = Math.hypot(noCenterX - yesCenterX, noCenterY - yesCenterY);
+      const minDistToYes = (noRect.width + yesRect.width)/2 + 20;
+      if(distToYes < minDistToYes){ attempts++; continue; }
+
+      // od poprzedniej
+      if(prevNoCenter){
+        const distFromPrev = Math.hypot(noCenterX - prevNoCenter.x, noCenterY - prevNoCenter.y);
+        if(distFromPrev < MIN_MOVE_DISTANCE){ attempts++; continue; }
+      }
+
+      // od kursora
+      if(cursorX !== null && cursorY !== null){
+        const distFromCursor = Math.hypot(noCenterX - cursorX, noCenterY - cursorY);
+        if(distFromCursor < MIN_DISTANCE_FROM_CURSOR){ attempts++; continue; }
+      }
+
+      return { x, y, center: { x: noCenterX, y: noCenterY } };
+    }
+
+    // fallback - prawy dolny
+    const fallbackX = maxX;
+    const fallbackY = maxY;
+    const centerXfb = areaRect.left + fallbackX + noRect.width/2;
+    const centerYfb = areaRect.top + fallbackY + noRect.height/2;
+    return { x: fallbackX, y: fallbackY, center: { x: centerXfb, y: centerYfb } };
+  }
+
+  // teleport: fade out -> natychmiast ustaw nową pozycję -> fade in
+  function teleportNo(cursorX=null, cursorY=null){
+    // pierwszy realny ruch zwiększa zasięg na przyszłość
+    if(!firstMoveDone){ firstMoveDone = true; reactionDistance = DEFAULT_REACTION_DISTANCE; }
+
+    // zmniejsz NIE delikatnie (skala)
+    noScale = Math.max(NO_SCALE_MIN, noScale * NO_SCALE_STEP);
+    noButton.style.transform = `scale(${noScale})`;
+
+    // powiększ TAK
+    if(yesScale < YES_SCALE_MAX){
+      yesScale = Math.min(YES_SCALE_MAX, yesScale + YES_SCALE_STEP);
+      yesButton.style.transform = `scale(${yesScale})`;
+    }
+
+    // fade out + disable pointer events
+    noButton.style.pointerEvents = 'none';
+    noButton.style.opacity = '0';
+
+    // czekamy czas fade (dopasowany do CSS 180ms)
+    setTimeout(() => {
+      // oblicz i ustaw natychmiastową pozycję
+      const pos = findGoodPosition(cursorX, cursorY);
+      noButton.style.left = pos.x + 'px';
+      noButton.style.top = pos.y + 'px';
+      prevNoCenter = pos.center;
+
+      // fade in i przywróć pointer
+      // mały timeout żeby przeglądarka zarejestrowała left/top zmiany (ale to natychmiast)
+      requestAnimationFrame(() => {
+        noButton.style.opacity = '1';
+        noButton.style.pointerEvents = 'auto';
+      });
+    }, 180);
+  }
+
+  // eventy
+  noButton.addEventListener('mouseenter', (e) => teleportNo(e.clientX, e.clientY));
+  document.addEventListener('mousemove', (e) => {
+    const noRect = noButton.getBoundingClientRect();
+    const noCenterX = noRect.left + noRect.width/2;
+    const noCenterY = noRect.top + noRect.height/2;
+    const distance = Math.hypot(e.clientX - noCenterX, e.clientY - noCenterY);
+    if(distance < reactionDistance){
+      teleportNo(e.clientX, e.clientY);
+    }
+  });
+
+  window.addEventListener('resize', () => setInitialButtonPositions());
+
+  function yesClicked(){
+    // zmieniamy treść karty i pokazujemy dolny GIF
+    const card = document.querySelector('.card');
+    card.innerHTML = `
+      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;">
+        <h1 style="margin:0 0 10px 0;color:#cc0000;font-size:36px;">DZIEKUJE❤️❤️❤️❤️</h1>
+        <p style="font-size:22px;margin:0 0 6px 0;">KOCHAM CIE NAJBARDZIEJ NA CALYM SWIECIE❤️❤️❤️❤️❤️❤️</p>
+      </div>
+    `;
+    bottomPlaceholder.style.display = 'block';
+    // opcjonalnie przewiń do dołu, żeby było widać GIF
+    setTimeout(()=> bottomPlaceholder.scrollIntoView({behavior:'smooth', block:'center'}), 80);
+  }
+
+  // init
+  window.addEventListener('load', () => {
+    setTimeout(() => {
+      yesScale = 1; noScale = 1;
+      yesButton.style.transform = `scale(${yesScale})`;
+      noButton.style.transform = `scale(${noScale})`;
+      setInitialButtonPositions();
+      // reactionDistance zaczyna małe; powiększy się po pierwszym teleport
+    }, 30);
+  });
+</script>
+</body>
+</html>
